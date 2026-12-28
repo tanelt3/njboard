@@ -3,8 +3,8 @@ import { parseSheetCsv } from "./sheet-csv";
 import { summarizeSheet, type DashboardData } from "./sheet-model";
 
 export async function readGoogleSheet(): Promise<DashboardData> {
-  const id = process.env.GOOGLE_SHEET_ID || "1MoumNmLTYB_VxDkO0rE2k-2p7wMuZy1g";
-  const gid = process.env.GOOGLE_SHEET_GID || "1940995846";
+  const id = process.env.GOOGLE_SHEET_ID || "1APA4U7670HB0jR9fSercKYaUxF6s8e8C4Mi5AKQQNo0";
+  const gid = process.env.GOOGLE_SHEET_GID || "1910619988";
   if (!/^[a-zA-Z0-9_-]+$/.test(id) || !/^\d+$/.test(gid)) {
     throw new Error("Invalid Google Sheet ID or sheet GID.");
   }

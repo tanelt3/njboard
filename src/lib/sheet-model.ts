@@ -6,8 +6,10 @@ export type Team = {
   initiatives: number;
 };
 
+export type BusinessArea = Team & { units: Team[] };
+
 export type DashboardData = {
-  teams: Team[];
+  teams: BusinessArea[];
   totalCents: number;
   initiativeCount: number;
   invalidValues: number;
@@ -40,28 +42,52 @@ export function parseMoney(value: string): number | null {
   return Number.isFinite(amount) && Number.isSafeInteger(cents) ? cents : null;
 }
 
-export function summarizeSheet(table: SheetTable) {
-  const teamColumn = table.headers.findIndex((header) => /^(team|meeskond)$/i.test(header.trim()));
-  const valueColumn = table.headers.findIndex((header) => /value|savings|sääst|väärtus/i.test(header));
-  if (table.headers.length && (teamColumn < 0 || valueColumn < 0)) {
-    throw new Error('The sheet must include the columns "Team" and "Value / savings (€ per year)".');
+function byValue(a: Team, b: Team) {
+  return b.totalCents - a.totalCents || a.name.localeCompare(b.name, "en", { numeric: true });
+}
+
+export function summarizeSheet(table: SheetTable): Omit<DashboardData, "fetchedAt"> {
+  const headers = table.headers.map((header) => header.trim().replace(/\s+/g, " ").toLowerCase());
+  const areaColumn = headers.findIndex((h) => /\bbusiness area$/.test(h));
+  const unitColumn = headers.findIndex((h) => /\bbusiness unit$/.test(h));
+  const nameColumn = areaColumn >= 0 ? areaColumn : headers.findIndex((h) => /^(team|meeskond)$/.test(h));
+  const estimateColumn = headers.findIndex((h) => h.includes("annualized incremental value"));
+  const valueColumn = estimateColumn >= 0 ? estimateColumn
+    : headers.findIndex((h) => /^(?:total )?value\b|savings|sääst|väärtus/.test(h));
+  if (headers.length && (nameColumn < 0 || valueColumn < 0)) {
+    throw new Error("Missing Business Area (or Team) or value column.");
+  }
+  if (areaColumn >= 0 && unitColumn < 0) {
+    throw new Error("Missing Business Unit column.");
   }
 
-  const teams = new Map<string, Team>();
+  // Keep units scoped to their area. A blank unit still contributes to the area.
+  const groups = new Map<string, Map<string, Team>>();
   let invalidValues = 0;
   for (const row of table.rows) {
-    const name = row[teamColumn]?.trim() || "Unassigned";
+    const areaName = row[nameColumn]?.trim() || "Unassigned";
+    const unitName = row[unitColumn]?.trim() || "";
     const amount = parseMoney(row[valueColumn] ?? "");
     if (amount === null) invalidValues += 1;
-    const team = teams.get(name) ?? { name, totalCents: 0, initiatives: 0 };
-    team.totalCents += amount ?? 0;
-    team.initiatives += 1;
-    teams.set(name, team);
+    const units = groups.get(areaName) ?? new Map<string, Team>();
+    const unit = units.get(unitName) ?? { name: unitName, totalCents: 0, initiatives: 0 };
+    unit.totalCents += amount ?? 0;
+    unit.initiatives += 1;
+    units.set(unitName, unit);
+    groups.set(areaName, units);
   }
-  const sorted = [...teams.values()].sort((a, b) => b.totalCents - a.totalCents || a.name.localeCompare(b.name, "en", { numeric: true }));
+  const teams = Array.from(groups, ([name, group]) => {
+    const units = [...group.values()].sort(byValue);
+    return {
+      name,
+      initiatives: units.reduce((sum, unit) => sum + unit.initiatives, 0),
+      totalCents: units.reduce((sum, unit) => sum + unit.totalCents, 0),
+      units: unitColumn >= 0 ? units : [],
+    };
+  }).sort(byValue);
   return {
-    teams: sorted,
-    totalCents: sorted.reduce((sum, team) => sum + team.totalCents, 0),
+    teams,
+    totalCents: teams.reduce((sum, area) => sum + area.totalCents, 0),
     initiativeCount: table.rows.length,
     invalidValues,
   };
